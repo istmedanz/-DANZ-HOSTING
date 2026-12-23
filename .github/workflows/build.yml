@@ -1,4 +1,4 @@
-name: Build DANZ HOSTING
+name: DANZ HOSTING V3 - Android APK
 on:
   workflow_dispatch:
   push:
@@ -10,15 +10,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+
+      - name: Install Android NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Download Node.js Mobile Android runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/nodejs-mobile/nodejs-mobile/releases/tags/v18.20.4"
+          URL=$(curl -fsSL "$API" | jq -r '[.assets[] | select(.name | test("android.*\\.zip$|android.*\\.tar\\.gz$"; "i"))][0].browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            echo "Could not find Android runtime archive in the v18.20.4 release assets."
+            curl -fsSL "$API" | jq -r '.assets[].name'
+            exit 1
+          fi
+          mkdir -p /tmp/node-mobile
+          curl -fL "$URL" -o /tmp/node-mobile/runtime.zip
+          unzip -q /tmp/node-mobile/runtime.zip -d /tmp/node-mobile/unpacked
+          mkdir -p app/src/main/jniLibs app/libnode/include/node
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            LIB=$(find /tmp/node-mobile/unpacked -type f -path "*/$ABI/libnode.so" | head -n 1 || true)
+            if [ -n "$LIB" ]; then
+              mkdir -p "app/src/main/jniLibs/$ABI"
+              cp "$LIB" "app/src/main/jniLibs/$ABI/libnode.so"
+            fi
+          done
+          HEADER=$(find /tmp/node-mobile/unpacked -type f -name node.h | head -n 1 || true)
+          if [ -z "$HEADER" ]; then
+            echo "node.h was not found in runtime archive"; exit 1
+          fi
+          cp -R "$(dirname "$HEADER")"/* app/libnode/include/node/
+          test -f app/src/main/jniLibs/arm64-v8a/libnode.so
+
+      - name: Build APK
         run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: DANZ-HOSTING-debug
+          name: DANZ-HOSTING-V3-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
