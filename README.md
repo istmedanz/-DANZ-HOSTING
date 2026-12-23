@@ -1,14 +1,11 @@
-# DANZ HOSTING — Android starter
+# DANZ HOSTING v2
 
-Project Android Java dengan tema Dark Premium dan workflow GitHub Actions untuk membangun APK debug.
+A redesigned Android local project/deployment manager with dark premium navigation and GitHub Actions APK build.
+
+## Important capability disclosure
+This build is a local project manager, not yet a functioning Node.js hosting runtime. It can create project folders and import ZIP archives into app-private storage. It does not extract ZIPs, install npm dependencies, launch Node.js, connect Discord.js or Baileys, provide live process logs, or keep bots running. Buttons intentionally report that runtime execution is unavailable rather than pretending a bot started.
+
+The Android app uses app-private storage. This is safer and reliable, but it is not directly browsable as a normal shared folder in every file manager. A future Storage Access Framework implementation can let the user choose a shared folder.
 
 ## Build
-1. Buat repository GitHub baru bernama `DANZ-HOSTING`.
-2. Upload seluruh isi folder ini ke branch `main`.
-3. Buka tab **Actions** dan jalankan **Build DANZ HOSTING APK**.
-4. Unduh artifact `DANZ-HOSTING-debug`.
-
-## Batasan penting versi starter
-Ini adalah kerangka UI Android dan pipeline build, **belum merupakan hosting bot yang berfungsi**. Pemilih ZIP saat ini hanya memilih file; belum mengekstrak atau menjalankan JavaScript. `BotService` hanya menyediakan contoh foreground service, bukan runtime Node.js.
-
-Untuk memenuhi hosting Discord.js dan Baileys langsung dari APK, tahap berikutnya harus memasukkan runtime Node.js Android yang kompatibel (misalnya nodejs-mobile), mengelola proses per bot, ekstraksi ZIP yang aman, log stdout/stderr, serta izin folder melalui Storage Access Framework. WhatsApp Web automation juga tunduk pada kebijakan WhatsApp dan dapat terputus; jangan simpan atau bagikan kredensial sesi.
+Push to GitHub main. GitHub Actions builds `app-debug.apk`; download it from the workflow Artifacts.
