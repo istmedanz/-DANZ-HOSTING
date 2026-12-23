@@ -1,15 +1,19 @@
 name: DANZ HOSTING V3 - Android APK
+
 on:
   workflow_dispatch:
   push:
     branches: [ main ]
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -17,41 +21,79 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android NDK and CMake
+      - name: Install Android SDK components
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \\
+            "platforms;android-35" \\
+            "build-tools;35.0.0" \\
+            "ndk;27.2.12479018" \\
+            "cmake;3.22.1"
 
-      - name: Download Node.js Mobile Android runtime
+      - name: Download official Node.js Mobile Android runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/nodejs-mobile/nodejs-mobile/releases/tags/v18.20.4"
-          URL=$(curl -fsSL "$API" | jq -r '[.assets[] | select(.name | test("android.*\\.zip$|android.*\\.tar\\.gz$"; "i"))][0].browser_download_url // empty')
-          if [ -z "$URL" ]; then
-            echo "Could not find Android runtime archive in the v18.20.4 release assets."
-            curl -fsSL "$API" | jq -r '.assets[].name'
+
+          echo "Requesting Node.js Mobile release metadata..."
+          HTTP_CODE=$(curl -sS -L \\
+            -H "Accept: application/vnd.github+json" \\
+            -H "X-GitHub-Api-Version: 2022-11-28" \\
+            -H "Authorization: Bearer ${GH_TOKEN}" \\
+            -o /tmp/node-mobile-release.json \\
+            -w '%{http_code}' "$API")
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "GitHub release API returned HTTP $HTTP_CODE."
+            cat /tmp/node-mobile-release.json
             exit 1
           fi
-          mkdir -p /tmp/node-mobile
-          curl -fL "$URL" -o /tmp/node-mobile/runtime.zip
+
+          URL=$(jq -r '
+            [.assets[]
+              | select((.name | ascii_downcase | contains("android"))
+                and (.name | ascii_downcase | endswith(".zip")))
+              | .browser_download_url][0] // empty
+          ' /tmp/node-mobile-release.json)
+
+          if [ -z "$URL" ]; then
+            echo "No Android ZIP asset found in the official v18.20.4 release."
+            jq -r '.assets[].name' /tmp/node-mobile-release.json
+            exit 1
+          fi
+
+          echo "Downloading official Android runtime asset..."
+          mkdir -p /tmp/node-mobile/unpacked
+          curl --fail --show-error --location --retry 3 --retry-all-errors \\
+            -H "Accept: application/octet-stream" \\
+            "$URL" -o /tmp/node-mobile/runtime.zip
+
           unzip -q /tmp/node-mobile/runtime.zip -d /tmp/node-mobile/unpacked
+
           mkdir -p app/src/main/jniLibs app/libnode/include/node
           for ABI in arm64-v8a armeabi-v7a x86_64; do
-            LIB=$(find /tmp/node-mobile/unpacked -type f -path "*/$ABI/libnode.so" | head -n 1 || true)
+            LIB=$(find /tmp/node-mobile/unpacked -type f -path "*/$ABI/libnode.so" -print -quit || true)
             if [ -n "$LIB" ]; then
               mkdir -p "app/src/main/jniLibs/$ABI"
               cp "$LIB" "app/src/main/jniLibs/$ABI/libnode.so"
             fi
           done
-          HEADER=$(find /tmp/node-mobile/unpacked -type f -name node.h | head -n 1 || true)
-          if [ -z "$HEADER" ]; then
-            echo "node.h was not found in runtime archive"; exit 1
-          fi
-          cp -R "$(dirname "$HEADER")"/* app/libnode/include/node/
-          test -f app/src/main/jniLibs/arm64-v8a/libnode.so
 
-      - name: Build APK
+          HEADER=$(find /tmp/node-mobile/unpacked -type f -path '*/include/node/node.h' -print -quit || true)
+          if [ -z "$HEADER" ]; then
+            echo "node.h was not found in the downloaded runtime archive."
+            find /tmp/node-mobile/unpacked -maxdepth 5 -type f | head -80
+            exit 1
+          fi
+
+          cp -R "$(dirname "$HEADER")"/* app/libnode/include/node/
+          test -s app/src/main/jniLibs/arm64-v8a/libnode.so
+          test -s app/libnode/include/node/node.h
+
+      - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 
       - name: Upload APK
